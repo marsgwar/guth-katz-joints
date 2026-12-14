@@ -16,9 +16,10 @@ arbitrary type; duplicates are allowed. The proof follows the classical
 minimal-degree polynomial argument: a nonzero polynomial of minimal degree
 vanishing on all joints, a line containing few joints, removal counting.
 
-Status: in progress. Definitions and headline statement are fixed and compile.
-Dimension counting and the sparse-line step (`exists_sparse_line`) are proved.
-One theorem remains a `sorry`: removal counting (`joints_bound`). See `DESIGN.md`.
+Status: complete. `Joints/Basic.lean` (619 lines) compiles with zero
+`sorry`s; `joints_bound` depends only on the standard axioms
+`[propext, Classical.choice, Quot.sound]`. See `DESIGN.md` for the plan
+that was followed.
 
 No complete Lean formalization of the joints theorem was found as of
 December 14, 2026 (GitHub and Palomar searches). This project is written

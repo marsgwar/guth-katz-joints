@@ -20,8 +20,7 @@ Lines are parametrized (point + direction), indexed by an arbitrary type,
 duplicates allowed. A joint is a point on three lines from the family whose
 direction vectors have nonzero determinant.
 
-Skeleton status: definitions and headline statement fixed; the three
-`theorem`s below are `sorry`s to be proved in chunks:
+Complete: all three steps are proved, no `sorry`s.
 1. `exists_vanishing_monomial_box` — dimension counting.
 2. `exists_sparse_line` — minimal-degree polynomial argument.
 3. `joints_bound` — removal counting.
@@ -498,7 +497,97 @@ Any finite set `J` of joints formed by `N` lines in `ℝ³` satisfies
 theorem joints_bound {ι : Type*} (s : Finset ι) (L : ι → ParamLine)
     (J : Finset Pt) (hJ : ∀ p ∈ J, IsJoint s L p) :
     J.card ^ 2 ≤ 27 * s.card ^ 3 := by
-  sorry
+  classical
+  -- Removal counting with a fixed cap `M = |J|`: any joint set of size
+  -- at most `M` formed by `N` lines has `|J'|³ ≤ 27 * N³ * M`.
+  have key : ∀ N : ℕ, ∀ s : Finset ι, s.card = N → ∀ J' : Finset Pt,
+      (∀ p ∈ J', IsJoint s L p) → J'.card ≤ J.card →
+      J'.card ^ 3 ≤ 27 * N ^ 3 * J.card := by
+    intro N
+    induction N with
+    | zero =>
+        intro s hs J' hJ' _
+        have hs0 : s = ∅ := Finset.card_eq_zero.mp hs
+        have hJ'0 : J' = ∅ := by
+          apply Finset.eq_empty_of_forall_notMem
+          intro p hp
+          obtain ⟨i, hi, -⟩ := hJ' p hp
+          rw [hs0] at hi
+          exact Finset.notMem_empty i hi
+        simp [hJ'0]
+    | succ n ih =>
+        intro s hs J' hJ' hcap
+        have hsne : s.Nonempty := by
+          rw [← Finset.card_pos, hs]
+          exact Nat.succ_pos n
+        obtain ⟨i, hi, hsparse⟩ := exists_sparse_line s L J' hJ' hsne
+        -- Split `J'` into joints surviving removal of line `i` and the rest.
+        set J'' := J'.filter (fun p => IsJoint (s.erase i) L p) with hJ''_def
+        set T := J'.filter (fun p => ¬ IsJoint (s.erase i) L p) with hT_def
+        have hcard : J''.card + T.card = J'.card :=
+          Finset.card_filter_add_card_filter_not (s := J') _
+        have hJ''sub : J'' ⊆ J' := Finset.filter_subset _ _
+        have hTsub : T ⊆ J' := Finset.filter_subset _ _
+        -- Every point of `T` lies on line `i`: otherwise its witness
+        -- triple avoids `i` and it stays a joint after removal.
+        have hTline : ∀ p ∈ T, p ∈ (L i).carrier := by
+          intro p hp
+          by_contra hpi
+          have hpJ' : p ∈ J' := hTsub hp
+          have hpT : ¬ IsJoint (s.erase i) L p := (Finset.mem_filter.mp hp).2
+          obtain ⟨a, ha, b, hb, c, hc, hab, hac, hbc, hpa, hpb, hpc, hdet⟩ :=
+            hJ' p hpJ'
+          have hai : a ≠ i := fun h => hpi (h ▸ hpa)
+          have hbi : b ≠ i := fun h => hpi (h ▸ hpb)
+          have hci : c ≠ i := fun h => hpi (h ▸ hpc)
+          exact hpT ⟨a, Finset.mem_erase.mpr ⟨hai, ha⟩,
+            b, Finset.mem_erase.mpr ⟨hbi, hb⟩,
+            c, Finset.mem_erase.mpr ⟨hci, hc⟩,
+            hab, hac, hbc, hpa, hpb, hpc, hdet⟩
+        have hb : T.card ^ 3 ≤ 27 * J.card :=
+          (hsparse T hTsub hTline).trans
+            (Nat.mul_le_mul_left 27 hcap)
+        have ha : J''.card ^ 3 ≤ 27 * n ^ 3 * J.card := by
+          refine ih (s.erase i) ?_ J'' ?_ ?_
+          · rw [Finset.card_erase_of_mem hi, hs]
+            rfl
+          · intro p hp
+            exact (Finset.mem_filter.mp hp).2
+          · exact (Finset.card_le_card hJ''sub).trans hcap
+        -- Integer Minkowski step: cross terms from cubing.
+        have hab1 : J''.card ^ 2 * T.card ≤ 27 * n ^ 2 * J.card := by
+          apply (Nat.pow_le_pow_iff_left (show (3 : ℕ) ≠ 0 by norm_num)).mp
+          calc (J''.card ^ 2 * T.card) ^ 3
+              = (J''.card ^ 3) ^ 2 * T.card ^ 3 := by ring
+            _ ≤ (27 * n ^ 3 * J.card) ^ 2 * (27 * J.card) :=
+                Nat.mul_le_mul (Nat.pow_le_pow_left ha 2) hb
+            _ = (27 * n ^ 2 * J.card) ^ 3 := by ring
+        have hab2 : J''.card * T.card ^ 2 ≤ 27 * n * J.card := by
+          apply (Nat.pow_le_pow_iff_left (show (3 : ℕ) ≠ 0 by norm_num)).mp
+          calc (J''.card * T.card ^ 2) ^ 3
+              = J''.card ^ 3 * (T.card ^ 3) ^ 2 := by ring
+            _ ≤ (27 * n ^ 3 * J.card) * (27 * J.card) ^ 2 :=
+                Nat.mul_le_mul ha (Nat.pow_le_pow_left hb 2)
+            _ = (27 * n * J.card) ^ 3 := by ring
+        calc J'.card ^ 3 = (J''.card + T.card) ^ 3 := by rw [← hcard]
+          _ = J''.card ^ 3 + 3 * (J''.card ^ 2 * T.card)
+              + 3 * (J''.card * T.card ^ 2) + T.card ^ 3 := by ring
+          _ ≤ 27 * n ^ 3 * J.card + 3 * (27 * n ^ 2 * J.card)
+              + 3 * (27 * n * J.card) + 27 * J.card :=
+              add_le_add
+                (add_le_add
+                  (add_le_add ha (Nat.mul_le_mul_left 3 hab1))
+                  (Nat.mul_le_mul_left 3 hab2))
+                hb
+          _ = 27 * (n + 1) ^ 3 * J.card := by ring
+  have h := key s.card s rfl J hJ le_rfl
+  by_cases hJ0 : J.card = 0
+  · simp [hJ0]
+  · -- Cancel one factor of `|J|`.
+    apply Nat.le_of_mul_le_mul_right (a := J.card ^ 2)
+      (b := 27 * s.card ^ 3) (c := J.card) _ (Nat.pos_of_ne_zero hJ0)
+    calc J.card ^ 2 * J.card = J.card ^ 3 := by ring
+      _ ≤ 27 * s.card ^ 3 * J.card := h
 
 /-! ## Non-vacuity sanity checks (proved) -/
 
