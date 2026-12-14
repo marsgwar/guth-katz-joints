@@ -1,4 +1,6 @@
 import Mathlib.Algebra.MvPolynomial.PDeriv
+import Mathlib.Algebra.MvPolynomial.Degrees
+import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
 import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
 import Mathlib.Tactic
 
@@ -55,7 +57,72 @@ theorem exists_vanishing_monomial_box (J : Finset Pt) (m : ℕ)
     (hJ : J.card < (m + 1) ^ 3) :
     ∃ P : MvPolynomial (Fin 3) ℝ, P ≠ 0 ∧ P.totalDegree ≤ 3 * m ∧
       ∀ p ∈ J, MvPolynomial.eval p P = 0 := by
-  sorry
+  classical
+  -- Exponent vectors in the box `a, b, c ≤ m`.
+  set exp : (Fin 3 → Fin (m + 1)) → (Fin 3 →₀ ℕ) :=
+    fun e => Finsupp.equivFunOnFinite.symm (fun i => (e i).val) with hexp
+  have hexp_apply : ∀ (e : Fin 3 → Fin (m + 1)) (i : Fin 3), exp e i = (e i).val :=
+    fun e i => rfl
+  have hexp_inj : Function.Injective exp := by
+    intro e₁ e₂ h
+    funext i
+    apply Fin.ext
+    have := congrFun (congrArg Finsupp.equivFunOnFinite h) i
+    simpa [hexp] using this
+  -- The polynomial with coefficient function `c`.
+  set P : ((Fin 3 → Fin (m + 1)) → ℝ) → MvPolynomial (Fin 3) ℝ :=
+    fun c => ∑ e, c e • MvPolynomial.monomial (exp e) 1 with hP
+  -- Evaluation at the points of `J`, as a linear map.
+  set Φ : ((Fin 3 → Fin (m + 1)) → ℝ) →ₗ[ℝ] (J → ℝ) :=
+    { toFun := fun c p => MvPolynomial.eval p.1 (P c)
+      map_add' := by
+        intro c d
+        funext p
+        simp [hP, Pi.add_apply, add_smul, Finset.sum_add_distrib, map_add]
+      map_smul' := by
+        intro a c
+        funext p
+        simp [hP, Pi.smul_apply, Finset.mul_sum, mul_assoc] } with hΦ
+  -- Dimension count: domain dimension `(m+1)^3` exceeds codomain `|J|`.
+  have hfin : Module.finrank ℝ (J → ℝ) <
+      Module.finrank ℝ ((Fin 3 → Fin (m + 1)) → ℝ) := by
+    rw [Module.finrank_fintype_fun_eq_card, Module.finrank_fintype_fun_eq_card]
+    simp only [Fintype.card_coe, Fintype.card_fun, Fintype.card_fin]
+    exact hJ
+  obtain ⟨c, hc_ker, hc_ne⟩ :=
+    Submodule.exists_mem_ne_zero_of_ne_bot (Φ.ker_ne_bot_of_finrank_lt hfin)
+  rw [LinearMap.mem_ker] at hc_ker
+  refine ⟨P c, ?_, ?_, ?_⟩
+  · -- `P c ≠ 0`: some coefficient of `c` is nonzero, and it is the
+    -- corresponding monomial coefficient of `P c`.
+    obtain ⟨e₀, he₀⟩ := Function.ne_iff.mp hc_ne
+    simp only [Pi.zero_apply] at he₀
+    intro hzero
+    apply he₀
+    have hcoeff : AddMonoidAlgebra.coeff (P c) (exp e₀) = c e₀ := by
+      simp only [hP, MvPolynomial.coeff_sum, MvPolynomial.coeff_smul,
+        MvPolynomial.coeff_monomial, smul_eq_mul, mul_ite, mul_one, mul_zero]
+      rw [Finset.sum_eq_single e₀]
+      · simp
+      · intro e _ he
+        rw [ite_eq_right (fun h => he (hexp_inj h))]
+      · simp
+    rw [hzero] at hcoeff
+    simpa using hcoeff.symm
+  · -- Total degree bound: each monomial has degree at most `3m`.
+    apply MvPolynomial.totalDegree_finsetSum_le
+    intro e _
+    refine (MvPolynomial.totalDegree_smul_le _ _).trans ?_
+    refine (MvPolynomial.totalDegree_monomial_le _ _).trans ?_
+    rw [Finsupp.sum_fintype _ _ (fun i => by simp)]
+    calc ∑ i, (exp e) i = ∑ i, (e i).val := Finset.sum_congr rfl fun i _ => hexp_apply e i
+      _ ≤ ∑ _i : Fin 3, m :=
+          Finset.sum_le_sum fun i _ => Nat.lt_succ_iff.mp (e i).isLt
+      _ = 3 * m := by simp
+  · -- Vanishing on `J` is exactly kernel membership.
+    intro p hp
+    have := congrFun hc_ker ⟨p, hp⟩
+    simpa [Φ] using this
 
 /-- Sparse line: some line of the family contains few points of `J`,
 quantitatively `(points on that line)³ ≤ 27 * |J|`. This is the
