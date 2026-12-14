@@ -2,6 +2,8 @@ import Mathlib.Algebra.MvPolynomial.PDeriv
 import Mathlib.Algebra.MvPolynomial.Degrees
 import Mathlib.LinearAlgebra.FiniteDimensional.Lemmas
 import Mathlib.LinearAlgebra.Matrix.Determinant.Basic
+import Mathlib.Algebra.Polynomial.Roots
+import Mathlib.LinearAlgebra.Matrix.Nondegenerate
 import Mathlib.Tactic
 
 /-!
@@ -124,6 +126,233 @@ theorem exists_vanishing_monomial_box (J : Finset Pt) (m : ℕ)
     have := congrFun hc_ker ⟨p, hp⟩
     simpa [Φ] using this
 
+/-- Partial differentiation drops total degree by at least one
+(with truncated subtraction, so the constant case reads `0 ≤ 0`). -/
+private theorem totalDegree_pderiv_le (P : MvPolynomial (Fin 3) ℝ) (i : Fin 3) :
+    (MvPolynomial.pderiv i P).totalDegree ≤ P.totalDegree - 1 := by
+  classical
+  rw [MvPolynomial.totalDegree]
+  apply Finset.sup_le
+  intro s hs
+  rw [MvPolynomial.mem_support_iff] at hs
+  rw [MvPolynomial.coeff_pderiv] at hs
+  have hcoeff : P.coeff (s + Finsupp.single i 1) ≠ 0 :=
+    fun h => hs (by rw [h, zero_mul])
+  have hmem : s + Finsupp.single i 1 ∈ P.support :=
+    MvPolynomial.mem_support_iff.mpr hcoeff
+  have hle := MvPolynomial.le_totalDegree hmem
+  have hsum : (s + Finsupp.single i 1).sum (fun _ e => e)
+      = s.sum (fun _ e => e) + 1 := by
+    rw [Finsupp.sum_fintype _ _ (fun _ => rfl),
+      Finsupp.sum_fintype _ _ (fun _ => rfl)]
+    have : (∑ j, (s + Finsupp.single i 1 : Fin 3 →₀ ℕ) j)
+        = (∑ j, s j) + ∑ j, Finsupp.single i 1 j := by
+      rw [← Finset.sum_add_distrib]
+      apply Finset.sum_congr rfl
+      intro j _
+      simp [Finsupp.add_apply]
+    rw [this]
+    simp
+  omega
+
+/-- A polynomial over `ℝ` all of whose partial derivatives vanish is
+constant. Characteristic zero is essential. -/
+private theorem eq_C_of_forall_pderiv_eq_zero (P : MvPolynomial (Fin 3) ℝ)
+    (h : ∀ i, MvPolynomial.pderiv i P = 0) :
+    P = MvPolynomial.C (P.coeff 0) := by
+  classical
+  ext m
+  by_cases hm : m = 0
+  · simp [hm]
+  · obtain ⟨i, hi⟩ : ∃ i, m i ≠ 0 := by
+      by_contra hcon
+      simp only [not_exists, not_not] at hcon
+      exact hm (Finsupp.ext hcon)
+    have hsplit : m - Finsupp.single i 1 + Finsupp.single i 1 = m := by
+      ext j
+      by_cases hji : j = i
+      · subst hji
+        simp [Nat.sub_add_cancel (Nat.one_le_iff_ne_zero.mpr hi)]
+      · simp [hji]
+    have hcoeff := MvPolynomial.coeff_pderiv (i := i) P (m - Finsupp.single i 1)
+    rw [h i, hsplit] at hcoeff
+    simp at hcoeff
+    have hcoeff0 : P.coeff m = 0 := by
+      rcases hcoeff with h1 | h1
+      · exact h1
+      · have hnn : (0 : ℝ) ≤ ((m i - 1 : ℕ) : ℝ) := Nat.cast_nonneg _
+        linarith
+    simp [hcoeff0, show ¬ (0 : Fin 3 →₀ ℕ) = m from fun h0 => hm h0.symm]
+
+/-- Restriction of a multivariate polynomial to a parametrized line,
+as a univariate polynomial in the parameter. -/
+private noncomputable def lineRestrict (P : MvPolynomial (Fin 3) ℝ) (L : ParamLine) :
+    Polynomial ℝ :=
+  MvPolynomial.aeval (fun i => Polynomial.C (L.pt i) + Polynomial.C (L.dir i) * Polynomial.X) P
+
+private theorem lineRestrict_C (a : ℝ) (L : ParamLine) :
+    lineRestrict (MvPolynomial.C a) L = Polynomial.C a := by
+  simp [lineRestrict]
+
+private theorem lineRestrict_X (i : Fin 3) (L : ParamLine) :
+    lineRestrict (MvPolynomial.X i) L
+      = Polynomial.C (L.pt i) + Polynomial.C (L.dir i) * Polynomial.X := by
+  simp [lineRestrict]
+
+/-- Evaluating the restriction at `t` is evaluating `P` at the point
+`L.pt + t • L.dir` on the line. -/
+private theorem eval_lineRestrict (P : MvPolynomial (Fin 3) ℝ) (L : ParamLine)
+    (t : ℝ) :
+    Polynomial.eval t (lineRestrict P L)
+      = MvPolynomial.eval (L.pt + t • L.dir) P := by
+  induction P using MvPolynomial.induction_on with
+  | C a => simp [lineRestrict_C]
+  | add P Q ihP ihQ =>
+      have h : lineRestrict (P + Q) L = lineRestrict P L + lineRestrict Q L := by
+        simp [lineRestrict]
+      rw [h]
+      simp [ihP, ihQ]
+  | mul_X P i ih =>
+      have h : lineRestrict (P * MvPolynomial.X i) L
+          = lineRestrict P L
+            * (Polynomial.C (L.pt i) + Polynomial.C (L.dir i) * Polynomial.X) := by
+        simp [lineRestrict]
+      rw [h]
+      simp only [Polynomial.eval_mul, Polynomial.eval_add, Polynomial.eval_C,
+        Polynomial.eval_X, ih, MvPolynomial.eval_mul, MvPolynomial.eval_X,
+        Pi.add_apply, Pi.smul_apply, smul_eq_mul]
+      ring
+
+/-- The restriction to a line has degree at most the total degree.
+Proof by monomial-add induction, since total degree can cancel under
+plain addition. -/
+private theorem natDegree_lineRestrict_le (P : MvPolynomial (Fin 3) ℝ)
+    (L : ParamLine) :
+    (lineRestrict P L).natDegree ≤ P.totalDegree := by
+  classical
+  induction P using MvPolynomial.monomial_add_induction_on with
+  | C a =>
+      rw [lineRestrict_C, MvPolynomial.totalDegree_C]
+      simp
+  | monomial_add a b f ha hb ih =>
+      -- Degree of the restricted monomial is at most `∑ i, a i`.
+      have hmono : (lineRestrict (MvPolynomial.monomial a b) L).natDegree
+          ≤ a.sum (fun _ e => e) := by
+        have h1 : lineRestrict (MvPolynomial.monomial a b) L
+            = Polynomial.C b * ∏ i ∈ a.support,
+                (Polynomial.C (L.pt i) + Polynomial.C (L.dir i) * Polynomial.X)
+                  ^ a i := by
+          rw [MvPolynomial.monomial_eq]
+          simp only [lineRestrict, map_mul, Finsupp.prod, map_prod, map_pow]
+          congr 1
+          · simp
+          · exact Finset.prod_congr rfl fun i _ => by simp
+        rw [h1]
+        refine Polynomial.natDegree_mul_le.trans ?_
+        have h2 : (∏ i ∈ a.support,
+              (Polynomial.C (L.pt i) + Polynomial.C (L.dir i) * Polynomial.X)
+                ^ a i).natDegree ≤ ∑ i ∈ a.support, a i := by
+          refine (Polynomial.natDegree_prod_le _ _).trans ?_
+          apply Finset.sum_le_sum
+          intro i _
+          refine Polynomial.natDegree_pow_le.trans ?_
+          have hlin : (Polynomial.C (L.pt i)
+              + Polynomial.C (L.dir i) * Polynomial.X).natDegree ≤ 1 := by
+            refine (Polynomial.natDegree_add_le _ _).trans ?_
+            have h3 : (Polynomial.C (L.pt i)).natDegree ≤ 1 := by simp
+            have h4 : (Polynomial.C (L.dir i) * Polynomial.X).natDegree ≤ 1 :=
+              Polynomial.natDegree_mul_le.trans (by simp)
+            omega
+          calc a i * (Polynomial.C (L.pt i)
+                + Polynomial.C (L.dir i) * Polynomial.X).natDegree
+              ≤ a i * 1 := Nat.mul_le_mul_left _ hlin
+            _ = a i := mul_one _
+        have h3 : (Polynomial.C b).natDegree = 0 := by simp
+        have hsum_eq : (∑ i ∈ a.support, a i) = a.sum (fun _ e => e) := rfl
+        omega
+      -- Both pieces are bounded by the total degree of the sum:
+      -- `a` is in its support, and `f.support` is contained in it.
+      have hcoeff_a : (MvPolynomial.monomial a b + f).coeff a = b := by
+        have hfa : f.coeff a = 0 := Finsupp.notMem_support_iff.mp ha
+        simp [hfa]
+      have ha_mem : a ∈ (MvPolynomial.monomial a b + f).support :=
+        MvPolynomial.mem_support_iff.mpr (by rw [hcoeff_a]; exact hb)
+      have hsum_le := MvPolynomial.le_totalDegree ha_mem
+      have hsupp : f.support ⊆ (MvPolynomial.monomial a b + f).support := by
+        intro s hs
+        rw [MvPolynomial.mem_support_iff] at hs ⊢
+        by_cases hsa : s = a
+        · subst hsa; exact (hs (Finsupp.notMem_support_iff.mp ha)).elim
+        · simp [Ne.symm hsa, hs]
+      have hf_le : f.totalDegree
+          ≤ (MvPolynomial.monomial a b + f).totalDegree :=
+        Finset.sup_mono hsupp
+      have hadd : lineRestrict (MvPolynomial.monomial a b + f) L
+          = lineRestrict (MvPolynomial.monomial a b) L + lineRestrict f L := by
+        simp [lineRestrict]
+      rw [hadd]
+      refine (Polynomial.natDegree_add_le _ _).trans ?_
+      apply max_le
+      · exact hmono.trans hsum_le
+      · exact ih.trans hf_le
+
+/-- Chain rule: derivative of the restriction at `t` is the directional
+derivative of `P` along `L.dir` at the point `L.pt + t • L.dir`. -/
+private theorem derivative_lineRestrict_eval (P : MvPolynomial (Fin 3) ℝ)
+    (L : ParamLine) (t : ℝ) :
+    Polynomial.eval t (Polynomial.derivative (lineRestrict P L))
+      = ∑ i, L.dir i
+          * MvPolynomial.eval (L.pt + t • L.dir) (MvPolynomial.pderiv i P) := by
+  classical
+  induction P using MvPolynomial.induction_on with
+  | C a =>
+      simp [lineRestrict_C]
+  | add P Q ihP ihQ =>
+      have h1 : lineRestrict (P + Q) L = lineRestrict P L + lineRestrict Q L := by
+        simp [lineRestrict]
+      rw [h1]
+      simp only [Polynomial.eval_add, ihP, ihQ, map_add]
+      rw [← Finset.sum_add_distrib]
+      exact Finset.sum_congr rfl fun i _ => by ring
+  | mul_X P i ih =>
+      have hrestrict : lineRestrict (P * MvPolynomial.X i) L
+          = lineRestrict P L
+            * (Polynomial.C (L.pt i) + Polynomial.C (L.dir i) * Polynomial.X) := by
+        simp [lineRestrict]
+      rw [hrestrict, Polynomial.derivative_mul]
+      have hderiv_lin : Polynomial.derivative
+          (Polynomial.C (L.pt i) + Polynomial.C (L.dir i) * Polynomial.X)
+          = Polynomial.C (L.dir i) := by
+        simp [Polynomial.derivative_add]
+      rw [hderiv_lin]
+      simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C,
+        Polynomial.eval_X]
+      rw [ih, eval_lineRestrict]
+      -- Right side: split the sum via `pderiv_mul` and `pderiv_X`.
+      have hsum : (∑ j, L.dir j * MvPolynomial.eval (L.pt + t • L.dir)
+            (MvPolynomial.pderiv j (P * MvPolynomial.X i)))
+          = (∑ j, L.dir j * MvPolynomial.eval (L.pt + t • L.dir)
+              (MvPolynomial.pderiv j P)) * (L.pt i + t * L.dir i)
+            + MvPolynomial.eval (L.pt + t • L.dir) P * L.dir i := by
+        have hterm : ∀ j : Fin 3, L.dir j * MvPolynomial.eval (L.pt + t • L.dir)
+              (MvPolynomial.pderiv j (P * MvPolynomial.X i))
+            = L.dir j * MvPolynomial.eval (L.pt + t • L.dir)
+                (MvPolynomial.pderiv j P) * (L.pt i + t * L.dir i)
+              + (if j = i then MvPolynomial.eval (L.pt + t • L.dir) P * L.dir i
+                 else 0) := by
+          intro j
+          by_cases hji : j = i
+          · subst hji
+            simp [Pi.add_apply, Pi.smul_apply, smul_eq_mul]
+            ring
+          · simp [MvPolynomial.pderiv_X_of_ne (Ne.symm hji),
+              Pi.add_apply, Pi.smul_apply, smul_eq_mul, hji]
+            ring
+        rw [Finset.sum_congr rfl (fun j _ => hterm j), Finset.sum_add_distrib]
+        simp [Finset.sum_mul]
+      rw [hsum]
+      ring
+
 /-- Sparse line: some line of the family contains few points of `J`,
 quantitatively `(points on that line)³ ≤ 27 * |J|`. This is the
 minimal-degree polynomial step. -/
@@ -131,7 +360,137 @@ theorem exists_sparse_line {ι : Type*} (s : Finset ι) (L : ι → ParamLine)
     (J : Finset Pt) (hJ : ∀ p ∈ J, IsJoint s L p) (hs : s.Nonempty) :
     ∃ i ∈ s, ∀ T : Finset Pt, T ⊆ J → (∀ p ∈ T, p ∈ (L i).carrier) →
       T.card ^ 3 ≤ 27 * J.card := by
-  sorry
+  classical
+  by_cases hJempty : J = ∅
+  · obtain ⟨i, hi⟩ := hs
+    refine ⟨i, hi, fun T hT _ => ?_⟩
+    rw [hJempty] at hT
+    simp [Finset.subset_empty.mp hT]
+  have hJne : J.Nonempty := Finset.nonempty_iff_ne_empty.mpr hJempty
+  -- Minimal `m` with `|J| < (m+1)^3`; minimality gives `m^3 ≤ |J|`.
+  have hex : ∃ m : ℕ, J.card < (m + 1) ^ 3 :=
+    ⟨J.card, lt_of_lt_of_le (Nat.lt_succ_self _)
+      (Nat.le_self_pow (by norm_num) _)⟩
+  set m := Nat.find hex with hm_def
+  have hm : J.card < (m + 1) ^ 3 := Nat.find_spec hex
+  have hm3 : m ^ 3 ≤ J.card := by
+    by_cases hm0 : m = 0
+    · simp [hm0]
+    · have hmin := Nat.find_min hex (show m - 1 < m by omega)
+      rw [Nat.sub_add_cancel (Nat.one_le_iff_ne_zero.mpr hm0)] at hmin
+      omega
+  obtain ⟨P0, hP0ne, hP0deg, hP0van⟩ := exists_vanishing_monomial_box J m hm
+  -- A nonzero polynomial vanishing on `J` of minimal total degree.
+  have hexP : ∃ d : ℕ, ∃ P : MvPolynomial (Fin 3) ℝ,
+      P ≠ 0 ∧ P.totalDegree = d ∧ ∀ p ∈ J, MvPolynomial.eval p P = 0 :=
+    ⟨P0.totalDegree, P0, hP0ne, rfl, hP0van⟩
+  obtain ⟨P, hPne, hPdeg, hPvan⟩ := Nat.find_spec hexP
+  have hPdeg_le : P.totalDegree ≤ 3 * m := by
+    have hmin := Nat.find_min' hexP
+      (m := P0.totalDegree) ⟨P0, hP0ne, rfl, hP0van⟩
+    omega
+  -- `P` is not constant: it is nonzero and vanishes on the nonempty `J`.
+  have hPdeg_pos : 0 < P.totalDegree := by
+    by_contra h
+    have hdeg0 : P.totalDegree = 0 := by omega
+    rw [MvPolynomial.totalDegree_eq_zero_iff_eq_C] at hdeg0
+    obtain ⟨p0, hp0⟩ := hJne
+    have hvan := hPvan p0 hp0
+    rw [hdeg0] at hvan
+    simp at hvan
+    exact hPne (by rw [hdeg0, hvan]; simp)
+  -- Key claim: some line contains at most `totalDegree P` points of `J`.
+  have key : ∃ i ∈ s, ∀ T : Finset Pt, T ⊆ J →
+      (∀ p ∈ T, p ∈ (L i).carrier) → T.card ≤ P.totalDegree := by
+    by_contra hcon
+    push Not at hcon
+    -- Directional derivative of `P` along every line vanishes everywhere:
+    -- the restriction to each line has more roots than its degree.
+    have hdir : ∀ i ∈ s, ∀ t : ℝ,
+        ∑ j, (L i).dir j
+          * MvPolynomial.eval ((L i).pt + t • (L i).dir)
+              (MvPolynomial.pderiv j P) = 0 := by
+      intro i hi t
+      obtain ⟨T, hTJ, hTline, hTcard⟩ := hcon i hi
+      have hexg : ∀ p : Pt, ∃ t : ℝ, p ∈ T → p = (L i).pt + t • (L i).dir := by
+        intro p
+        by_cases hp : p ∈ T
+        · obtain ⟨t, ht⟩ := hTline p hp
+          exact ⟨t, fun _ => ht⟩
+        · exact ⟨0, fun h => absurd h hp⟩
+      choose g hg using hexg
+      have hinj : Set.InjOn g (↑T : Set Pt) := by
+        intro p hp q hq hgg
+        rw [hg p hp, hg q hq, hgg]
+      have hQ : lineRestrict P (L i) = 0 := by
+        by_contra hQne
+        have hsub : T.image g
+            ⊆ (lineRestrict P (L i)).roots.toFinset := by
+          intro x hx
+          simp only [Finset.mem_image] at hx
+          obtain ⟨p, hp, rfl⟩ := hx
+          rw [Multiset.mem_toFinset, Polynomial.mem_roots hQne,
+            Polynomial.IsRoot.def, eval_lineRestrict, ← hg p hp]
+          exact hPvan p (hTJ hp)
+        have hcard := Finset.card_le_card hsub
+        rw [Finset.card_image_of_injOn hinj] at hcard
+        have hroots := Polynomial.card_roots' (lineRestrict P (L i))
+        have hdeg := natDegree_lineRestrict_le P (L i)
+        have htoFin := Multiset.toFinset_card_le (lineRestrict P (L i)).roots
+        omega
+      have hchain := derivative_lineRestrict_eval P (L i) t
+      rw [hQ] at hchain
+      simpa using hchain.symm
+    -- Hence the gradient of `P` vanishes at every joint.
+    have hgrad : ∀ p ∈ J, ∀ j,
+        MvPolynomial.eval p (MvPolynomial.pderiv j P) = 0 := by
+      intro p hp j
+      obtain ⟨a, ha, b, hb, c, hc, -, -, -, hpa, hpb, hpc, hdet⟩ := hJ p hp
+      have hsum : ∀ i ∈ s, p ∈ (L i).carrier →
+          ∑ j, (L i).dir j * MvPolynomial.eval p (MvPolynomial.pderiv j P)
+            = 0 := by
+        intro i hi hpi
+        obtain ⟨t, ht⟩ := hpi
+        have h := hdir i hi t
+        rwa [← ht] at h
+      set g : Fin 3 → ℝ := fun j => MvPolynomial.eval p (MvPolynomial.pderiv j P)
+        with hg_def
+      have hmul : Matrix.mulVec (Matrix.of ![ (L a).dir, (L b).dir, (L c).dir ]) g = 0 := by
+        funext r
+        fin_cases r <;>
+          simp [Matrix.mulVec, dotProduct, Fin.sum_univ_three, hg_def]
+        · have h := hsum a ha hpa
+          rwa [Fin.sum_univ_three] at h
+        · have h := hsum b hb hpb
+          rwa [Fin.sum_univ_three] at h
+        · have h := hsum c hc hpc
+          rwa [Fin.sum_univ_three] at h
+      have hg0 := Matrix.eq_zero_of_mulVec_eq_zero hdet hmul
+      exact congrFun hg0 j
+    -- Every partial derivative vanishes on `J` with smaller degree,
+    -- so by minimality every partial derivative is zero.
+    have hpderiv : ∀ j, MvPolynomial.pderiv j P = 0 := by
+      intro j
+      by_contra hj
+      have hlt : (MvPolynomial.pderiv j P).totalDegree < P.totalDegree :=
+        lt_of_le_of_lt (totalDegree_pderiv_le P j) (by omega)
+      have hmin := Nat.find_min' hexP
+        (m := (MvPolynomial.pderiv j P).totalDegree)
+        ⟨MvPolynomial.pderiv j P, hj, rfl, fun p hp => hgrad p hp j⟩
+      omega
+    -- So `P` is constant, and vanishing on nonempty `J` forces `P = 0`.
+    have hC := eq_C_of_forall_pderiv_eq_zero P hpderiv
+    obtain ⟨p0, hp0⟩ := hJne
+    have hvan := hPvan p0 hp0
+    rw [hC] at hvan
+    simp at hvan
+    exact hPne (by rw [hC, hvan]; simp)
+  obtain ⟨i, hi, hkey⟩ := key
+  refine ⟨i, hi, fun T hTJ hTline => ?_⟩
+  calc T.card ^ 3 ≤ (3 * m) ^ 3 :=
+        Nat.pow_le_pow_left ((hkey T hTJ hTline).trans hPdeg_le) 3
+    _ = 27 * m ^ 3 := by ring
+    _ ≤ 27 * J.card := Nat.mul_le_mul_left 27 hm3
 
 /-- **Guth–Katz joints theorem, explicit integer form.**
 Any finite set `J` of joints formed by `N` lines in `ℝ³` satisfies

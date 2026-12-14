@@ -17,8 +17,8 @@ minimal-degree polynomial argument: a nonzero polynomial of minimal degree
 vanishing on all joints, a line containing few joints, removal counting.
 
 Status: in progress. Definitions and headline statement are fixed and compile.
-Dimension counting (`exists_vanishing_monomial_box`) is proved. Two theorems
-remain `sorry`s: sparse line and removal counting. See `DESIGN.md`.
+Dimension counting and the sparse-line step (`exists_sparse_line`) are proved.
+One theorem remains a `sorry`: removal counting (`joints_bound`). See `DESIGN.md`.
 
 No complete Lean formalization of the joints theorem was found as of
 December 14, 2026 (GitHub and Palomar searches). This project is written
