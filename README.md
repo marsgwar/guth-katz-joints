@@ -16,18 +16,22 @@ arbitrary type; duplicates are allowed. The proof follows the classical
 minimal-degree polynomial argument: a nonzero polynomial of minimal degree
 vanishing on all joints, a line containing few joints, removal counting.
 
-Status: complete, including the geometric bridge and general dimension.
+Status: complete, including the geometric bridge, general dimension, and
+multijoints.
 `Joints/Basic.lean` proves the bound for indexed parametrized lines in
 $\mathbb{R}^3$; `Joints/Geometric.lean` extends it to a finite set of
 unparametrized affine lines (`geom_joints_finite`, `geom_joints_bound`);
 `Joints/General.lean` proves $|J|^{d-1} \le d^d N^d$ for indexed lines in
-$\mathbb{R}^d$, $d \ge 2$ (`joints_bound_gen`). Zero `sorry`s; headline
+$\mathbb{R}^d$, $d \ge 2$ (`joints_bound_gen`); `Joints/Multijoints.lean`
+proves $|J|^2 \le 729 N_1 N_2 N_3$ for three families of lines in
+$\mathbb{R}^3$ (`multijoints_bound`, following Zhang, arXiv:1612.05717).
+Zero `sorry`s; headline
 theorems depend only on the standard axioms
-`[propext, Classical.choice, Quot.sound]`. See `DESIGN.md` and
-`DESIGN-PHASE3.md` for the plans that were followed.
+`[propext, Classical.choice, Quot.sound]`. See `DESIGN.md`,
+`DESIGN-PHASE3.md`, and `DESIGN-MULTIJOINTS.md` for the plans followed.
 
-No complete Lean formalization of the joints theorem was found as of
-December 14, 2026 (GitHub and Palomar searches). This project is written
+No complete Lean formalization of the joints or multijoints theorem was
+found as of December 14, 2026 (GitHub and Palomar searches). This project is written
 from the classical argument and Mathlib only.
 
 Build: Lean/Mathlib v4.36.0, `lake build`.
