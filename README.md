@@ -16,10 +16,13 @@ arbitrary type; duplicates are allowed. The proof follows the classical
 minimal-degree polynomial argument: a nonzero polynomial of minimal degree
 vanishing on all joints, a line containing few joints, removal counting.
 
-Status: complete. `Joints/Basic.lean` (619 lines) compiles with zero
-`sorry`s; `joints_bound` depends only on the standard axioms
-`[propext, Classical.choice, Quot.sound]`. See `DESIGN.md` for the plan
-that was followed.
+Status: complete, including the geometric bridge. `Joints/Basic.lean`
+proves the bound for indexed parametrized lines; `Joints/Geometric.lean`
+extends it to a finite set of unparametrized affine lines
+(`geom_joints_finite`, `geom_joints_bound`: the full joint set is finite
+and satisfies the same bound). Zero `sorry`s; headline theorems depend
+only on the standard axioms `[propext, Classical.choice, Quot.sound]`.
+See `DESIGN.md` for the plan that was followed.
 
 No complete Lean formalization of the joints theorem was found as of
 December 14, 2026 (GitHub and Palomar searches). This project is written
